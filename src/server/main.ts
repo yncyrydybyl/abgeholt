@@ -6,7 +6,7 @@
  * ABGEHOLT_DATA (Vorgabe: ./data im Repo, in der App der Datenordner des Systems), ABGEHOLT_RECIPES (./recipes),
  * ABGEHOLT_TARGETS (./targets, Ziel-Vorlagen), ABGEHOLT_CREDENTIAL_SOURCES (./credential-sources,
  * Zugangsdaten-Vorlagen),
- * ABGEHOLT_PORT (4317), ABGEHOLT_HOST (127.0.0.1 – nur lokal),
+ * ABGEHOLT_PORT (4317), ABGEHOLT_HOST (127.0.0.1 – nur lokal), ABGEHOLT_ALLOWED_HOSTS (weitere Hostnamen),
  * ABGEHOLT_BROWSER (Pfad zu Chrome, Edge, Brave; Vorgabe: ein installierter, sonst Chromium von Playwright),
  * ABGEHOLT_HEADFUL=1 (Abrufe mit Fenster, zur Fehlersuche),
  * ABGEHOLT_CDP (nur zum Entwickeln: laufender Browser mit Remote-Debugging, z. B. http://127.0.0.1:9223).
@@ -92,7 +92,20 @@ async function loadConfig(): Promise<AppConfig> {
       process.env.ABGEHOLT_CREDENTIAL_SOURCES ?? join(root, "credential-sources"),
     uiDir: existsSync(join(uiDir, "index.html")) ? uiDir : undefined,
     browser,
+    allowedHosts: allowedHostsFromEnv(),
   };
+}
+
+/**
+ * ABGEHOLT_ALLOWED_HOSTS: weitere Hostnamen (kommagetrennt), unter denen die Oberfläche erreichbar ist,
+ * z. B. hinter einem Reverse-Proxy mit eigener Anmeldung. localhost bleibt immer erlaubt.
+ */
+function allowedHostsFromEnv(): string[] | undefined {
+  const extra = (process.env.ABGEHOLT_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map((h) => h.trim())
+    .filter(Boolean);
+  return extra.length ? ["localhost", "127.0.0.1", "::1", ...extra] : undefined;
 }
 
 const config = await loadConfig();

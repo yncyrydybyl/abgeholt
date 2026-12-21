@@ -1,0 +1,11 @@
+Abgeholt: https://{{ include "abgeholt.host" . }}
+{{- if .Values.oauthProxy.enabled }}
+Login via OpenShift; access for everyone who may "get services" in namespace {{ .Release.Namespace }}.
+MCP for Claude Code: https://{{ include "abgeholt.host" . }}/api/mcp with an Abgeholt API token (Settings › AI and API).
+{{- end }}
+{{- if and .Values.build.enabled (eq .Values.build.source "binary") }}
+Build image: oc -n {{ .Release.Namespace }} start-build {{ include "abgeholt.fullname" . }} --from-dir=<checkout> --follow
+{{- end }}
+Portal login window: sign in locally and send the session with PUT /api/v1/accounts/{id}/session,
+or store credentials/TOTP. Forward to Paperless: target "Paperless" in the interface
+(http://paperless.paperless.svc/api/documents/post_document/, header Authorization: Token …).

@@ -1,0 +1,7 @@
+# astra (OKD 5) – helm upgrade --install abgeholt deploy/helm/abgeholt -n abgeholt -f deploy/helm/abgeholt/values-astra.yaml
+route:
+  host: abgeholt-abgeholt.apps.astra.dtn10.de
+persistence:
+  storageClass: nfs-storage
+build:
+  source: binary

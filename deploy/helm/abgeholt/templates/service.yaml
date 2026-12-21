@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "abgeholt.fullname" . }}
+  labels: {{- include "abgeholt.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "abgeholt.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http

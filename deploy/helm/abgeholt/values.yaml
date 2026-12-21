@@ -1,0 +1,88 @@
+# -- Image. With build.enabled the BuildConfig builds into the ImageStream <release>,
+#    and the deployment follows it via an image trigger (OpenShift).
+image:
+  # Empty = internal registry: image-registry.openshift-image-registry.svc:5000/<namespace>/<fullname>
+  repository: ""
+  tag: latest
+  pullPolicy: Always
+imagePullSecrets: []
+
+# -- Image build inside OpenShift (BuildConfig + ImageStream)
+build:
+  enabled: true
+  # git: build from the repository (needs Containerfile + the ABGEHOLT_ALLOWED_HOSTS patch in the ref)
+  # binary: oc start-build <name> --from-dir=. from a local checkout
+  source: git
+  git:
+    uri: https://github.com/yncyrydybyl/abgeholt
+    ref: openshift
+  dockerfilePath: Containerfile
+  resources:
+    limits:
+      memory: 4Gi
+
+app:
+  timezone: Europe/Berlin
+  # Additional environment variables for Abgeholt (e.g. ABGEHOLT_HEADFUL)
+  extraEnv: []
+
+# -- Login in front of the interface. Abgeholt itself has no login.
+oauthProxy:
+  enabled: true
+  image: image-registry.openshift-image-registry.svc:5000/openshift/oauth-proxy:v4.4
+  # Who gets in: everyone who may "get services" in this namespace
+  sar: ""   # empty = {"namespace":"<ns>","resource":"services","verb":"get"}
+  # Paths without OpenShift login. /api/mcp checks the Abgeholt API token itself.
+  skipAuthRegex:
+    - ^/api/mcp$
+  # Empty = generated on install and kept afterwards
+  cookieSecret: ""
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+# -- Without oauthProxy the interface would be open to anyone who can reach the route.
+#    Set to true only if something else (ingress auth, VPN) protects it.
+allowUnauthenticated: false
+
+route:
+  enabled: true
+  host: ""   # empty = <name>-<namespace>.<cluster domain>; must be set for ABGEHOLT_ALLOWED_HOSTS
+  timeout: 5m
+  annotations:
+    haproxy.router.openshift.io/hsts_header: max-age=31536000
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  annotations: {}
+  tls: []
+
+service:
+  port: 80
+
+persistence:
+  enabled: true
+  storageClass: ""
+  size: 5Gi
+  accessMode: ReadWriteOnce
+  existingClaim: ""
+
+# Chromium needs more than the default 64 MiB /dev/shm
+shmSize: 512Mi
+
+resources:
+  requests: {cpu: 100m, memory: 512Mi}
+  limits: {memory: 2Gi}
+
+podSecurityContext: {}   # leave empty on OpenShift (restricted-v2 assigns the UID)
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities: {drop: [ALL]}
+  runAsNonRoot: true
+  seccompProfile: {type: RuntimeDefault}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

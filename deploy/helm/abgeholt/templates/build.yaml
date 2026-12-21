@@ -1,0 +1,41 @@
+{{- if .Values.build.enabled }}
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: {{ include "abgeholt.fullname" . }}
+  labels: {{- include "abgeholt.labels" . | nindent 4 }}
+spec:
+  lookupPolicy: {local: true}
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: {{ include "abgeholt.fullname" . }}
+  labels: {{- include "abgeholt.labels" . | nindent 4 }}
+spec:
+  runPolicy: Serial
+  source:
+    {{- if eq .Values.build.source "git" }}
+    type: Git
+    git:
+      uri: {{ .Values.build.git.uri }}
+      ref: {{ .Values.build.git.ref }}
+    {{- else }}
+    type: Binary
+    {{- end }}
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: {{ .Values.build.dockerfilePath }}
+  output:
+    to:
+      kind: ImageStreamTag
+      name: {{ include "abgeholt.fullname" . }}:{{ .Values.image.tag }}
+  resources: {{- toYaml .Values.build.resources | nindent 4 }}
+  triggers:
+    {{- if eq .Values.build.source "git" }}
+    - type: ConfigChange
+    {{- end }}
+    - type: ImageChange
+      imageChange: {}
+{{- end }}

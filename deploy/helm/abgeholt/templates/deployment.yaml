@@ -1,0 +1,121 @@
+{{- if and (not .Values.oauthProxy.enabled) (not .Values.allowUnauthenticated) }}
+{{- fail "Abgeholt has no login of its own: enable oauthProxy or set allowUnauthenticated=true deliberately." }}
+{{- end }}
+{{- $host := include "abgeholt.host" . }}
+{{- if not $host }}{{- fail "Set route.host (or ingress.host): Abgeholt only accepts requests for known hostnames." }}{{- end }}
+{{- $name := include "abgeholt.fullname" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "abgeholt.labels" . | nindent 4 }}
+  {{- if .Values.build.enabled }}
+  annotations:
+    image.openshift.io/triggers: '[{"from":{"kind":"ImageStreamTag","name":"{{ $name }}:{{ .Values.image.tag }}"},"fieldPath":"spec.template.spec.containers[?(@.name==\"abgeholt\")].image"}]'
+  {{- end }}
+spec:
+  replicas: 1   # SQLite and browser sessions: exactly one instance
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "abgeholt.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "abgeholt.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ $name }}
+      # Otherwise Kubernetes sets ABGEHOLT_PORT=tcp://… for the service "abgeholt" and the app fails to start
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: abgeholt
+          image: {{ include "abgeholt.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: ABGEHOLT_HOST
+              value: {{ ternary "127.0.0.1" "0.0.0.0" .Values.oauthProxy.enabled | quote }}
+            - {name: ABGEHOLT_PORT, value: "4317"}
+            - {name: ABGEHOLT_DATA, value: /data}
+            - {name: HOME, value: /data/home}
+            - name: ABGEHOLT_ALLOWED_HOSTS
+              value: {{ $host | quote }}
+            - name: TZ
+              value: {{ .Values.app.timezone | quote }}
+            {{- with .Values.app.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- if not .Values.oauthProxy.enabled }}
+          ports:
+            - {name: http, containerPort: 4317}
+          {{- end }}
+          startupProbe:
+            exec:
+              command: ["bun", "-e", "const r = await fetch('http://127.0.0.1:4317/', {headers: {host: 'localhost'}}); process.exit(r.status < 500 ? 0 : 1)"]
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            exec:
+              command: ["bun", "-e", "const r = await fetch('http://127.0.0.1:4317/', {headers: {host: 'localhost'}}); process.exit(r.status < 500 ? 0 : 1)"]
+            periodSeconds: 60
+            timeoutSeconds: 10
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: shm, mountPath: /dev/shm}
+        {{- if .Values.oauthProxy.enabled }}
+        - name: oauth-proxy
+          image: {{ .Values.oauthProxy.image }}
+          args:
+            - --provider=openshift
+            - --https-address=
+            - --http-address=:4180
+            - --upstream=http://127.0.0.1:4317
+            - --openshift-service-account={{ $name }}
+            - --openshift-sar={{ .Values.oauthProxy.sar | default (printf "{\"namespace\":\"%s\",\"resource\":\"services\",\"verb\":\"get\"}" .Release.Namespace) }}
+            - --cookie-secret-file=/etc/proxy/secret/session_secret
+            - --cookie-secure=true
+            - --pass-basic-auth=false
+            - --pass-host-header=true
+            - --email-domain=*
+            {{- range .Values.oauthProxy.skipAuthRegex }}
+            - --skip-auth-regex={{ . }}
+            {{- end }}
+          ports:
+            - {name: http, containerPort: 4180}
+          readinessProbe:
+            httpGet: {path: /oauth/healthz, port: 4180}
+          securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
+          resources: {{- toYaml .Values.oauthProxy.resources | nindent 12 }}
+          volumeMounts:
+            - {name: proxy-secret, mountPath: /etc/proxy/secret, readOnly: true}
+        {{- end }}
+      volumes:
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" $name) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: {{ .Values.shmSize }}}
+        {{- if .Values.oauthProxy.enabled }}
+        - name: proxy-secret
+          secret: {secretName: {{ $name }}-proxy}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

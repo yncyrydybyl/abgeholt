@@ -1,0 +1,10 @@
+apiVersion: v2
+name: abgeholt
+description: Abgeholt – fetches invoices from online portals and forwards them by webhook (e.g. to Paperless-ngx). OpenShift-ready, with oauth-proxy in front.
+type: application
+version: 0.1.0
+appVersion: "0.3.4"
+home: https://github.com/Speicherstadt/abgeholt
+sources:
+  - https://github.com/yncyrydybyl/abgeholt
+keywords: [invoices, paperless, openshift]
