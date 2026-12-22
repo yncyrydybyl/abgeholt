@@ -31,15 +31,15 @@ oauthProxy:
   enabled: true
   image: image-registry.openshift-image-registry.svc:5000/openshift/oauth-proxy:v4.4
   # Who gets in: everyone who may "get services" in this namespace
-  sar: ""   # empty = {"namespace":"<ns>","resource":"services","verb":"get"}
+  sar: "" # empty = {"namespace":"<ns>","resource":"services","verb":"get"}
   # Paths without OpenShift login. /api/mcp checks the Abgeholt API token itself.
   skipAuthRegex:
     - ^/api/mcp$
   # Empty = generated on install and kept afterwards
   cookieSecret: ""
   resources:
-    requests: {cpu: 10m, memory: 32Mi}
-    limits: {memory: 128Mi}
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
 
 # -- Without oauthProxy the interface would be open to anyone who can reach the route.
 #    Set to true only if something else (ingress auth, VPN) protects it.
@@ -47,7 +47,7 @@ allowUnauthenticated: false
 
 route:
   enabled: true
-  host: ""   # empty = <name>-<namespace>.<cluster domain>; must be set for ABGEHOLT_ALLOWED_HOSTS
+  host: "" # empty = <name>-<namespace>.<cluster domain>; must be set for ABGEHOLT_ALLOWED_HOSTS
   timeout: 5m
   annotations:
     haproxy.router.openshift.io/hsts_header: max-age=31536000
@@ -73,15 +73,15 @@ persistence:
 shmSize: 512Mi
 
 resources:
-  requests: {cpu: 100m, memory: 512Mi}
-  limits: {memory: 2Gi}
+  requests: { cpu: 100m, memory: 512Mi }
+  limits: { memory: 2Gi }
 
-podSecurityContext: {}   # leave empty on OpenShift (restricted-v2 assigns the UID)
+podSecurityContext: {} # leave empty on OpenShift (restricted-v2 assigns the UID)
 securityContext:
   allowPrivilegeEscalation: false
-  capabilities: {drop: [ALL]}
+  capabilities: { drop: [ALL] }
   runAsNonRoot: true
-  seccompProfile: {type: RuntimeDefault}
+  seccompProfile: { type: RuntimeDefault }
 
 nodeSelector: {}
 tolerations: []

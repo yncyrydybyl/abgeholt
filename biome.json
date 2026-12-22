@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/*.md", "!drizzle", "!src/ui/paraglide"]
+    "includes": ["**", "!**/*.md", "!drizzle", "!src/ui/paraglide", "!deploy/helm/**/templates"]
   },
   "formatter": {
     "indentStyle": "space",
