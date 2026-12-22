@@ -27,8 +27,8 @@ export type LoginResult =
     };
 
 /** Seiten, auf denen der Login noch läuft: dort nicht prüfen, sonst bricht die Prüfung ihn ab. */
-const loginFlow =
-  /(log-?in|sign-?in|sign_in|session|two-factor|2fa|mfa|otp|verify|verif|challenge|auth|captcha|passkey|webauthn|ap\/)/i;
+export const loginFlow =
+  /(log-?in|sign-?in|sign_in|session|two-factor|2fa|mfa|otp|verify|verif|challenge|auth|captcha|passkey|webauthn|ap\/|ax\/)/i;
 
 export async function interactiveLogin(options: {
   recipe: BrowserRecipe;
