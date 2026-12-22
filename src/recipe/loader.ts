@@ -17,7 +17,15 @@ const recipeSchema = z.object({
   name: z.string().min(1),
   version: z.string().regex(/^\d+\.\d+\.\d+$/, "semver, z. B. 1.0.0"),
   kind: z.enum(["api", "browser"]),
-  secrets: z.array(z.object({ name: z.string().min(1), label: z.string().min(1) })).optional(),
+  secrets: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        label: z.string().min(1),
+        optional: z.boolean().optional(),
+      }),
+    )
+    .optional(),
   listInvoices: fn,
   download: fn,
   isLoggedIn: fn.optional(),

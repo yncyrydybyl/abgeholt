@@ -317,7 +317,7 @@ export const AccountForm = (props: {
               type="password"
               autocomplete="off"
               {...RAW_INPUT}
-              required={!props.account}
+              required={!props.account && !s.optional}
               hint={props.account?.secretNames.includes(s.name) ? m.saved() : undefined}
             />
           )}

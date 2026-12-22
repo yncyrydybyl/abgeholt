@@ -48,6 +48,8 @@ export interface SecretSpec {
   name: string;
   /** Beschriftung im Formular. */
   label: string;
+  /** Darf leer bleiben (Einstellung statt Pflicht-Geheimnis); das Rezept muss ohne den Wert auskommen. */
+  optional?: boolean;
 }
 
 export interface BaseContext {

@@ -218,7 +218,15 @@ const toSite = (page: Page) =>
 export default defineBrowserRecipe({
   id: "o2-de",
   name: "o2",
-  version: "1.0.0",
+  version: "1.2.0",
+  secrets: [
+    {
+      name: "smsNummer",
+      label:
+        "Sicherheitscode per SMS statt E-Mail: letzte zwei Ziffern der o2-Rufnummer (leer: E-Mail)",
+      optional: true,
+    },
+  ],
   loginUrl: LOGIN_URL,
   hosts: [SITE_HOST, LOGIN_HOST],
 
@@ -237,7 +245,7 @@ export default defineBrowserRecipe({
     return true;
   },
 
-  async login({ page, step, mail }, { username, password }) {
+  async login({ page, step, mail, ask, secrets }, { username, password }) {
     await step("Login-Seite öffnen", async () => {
       await page.goto(LOGIN_URL);
       await declineCookies(page);
@@ -264,19 +272,52 @@ export default defineBrowserRecipe({
     await step("Anmeldung abschließen", async () => {
       // Entweder zurück zu Mein o2 oder die Sicherheitsabfrage mit Code per E-Mail
       const sendMail = page.getByText("Jetzt E-Mail senden", { exact: true });
-      await Promise.race([toSite(page), sendMail.waitFor({ timeout: 30_000 })]).catch(() => {});
+      // Seit 12/2026 fragt o2 zuerst nach einer SMS; „SMS Empfang nicht möglich … Weiter“ führt zum Code per E-Mail
+      const sendSms = page.getByText("Jetzt SMS senden", { exact: true });
+      await Promise.race([
+        toSite(page),
+        sendMail.waitFor({ timeout: 30_000 }),
+        sendSms.waitFor({ timeout: 30_000 }),
+      ]).catch(() => {});
       if (onSite(page)) return;
-      if (!(await sendMail.isVisible())) {
-        throw new Error("o2 hat die Anmeldung nicht angenommen: bitte im Login-Fenster anmelden");
+      let code: string;
+      // SMS nur, wenn das Konto es will (Einstellung „smsNummer“: Endziffern der Rufnummer); sonst Code per E-Mail
+      const smsSuffix = (secrets.smsNummer ?? "").replace(/\D/g, "").slice(-2);
+      let viaSms = false;
+      if (await sendSms.isVisible()) {
+        if (smsSuffix) {
+          // <one-select> mit verstecktem <select>: über die Rolle öffnen, „Bitte auswählen“ ist nur Platzhalter
+          await page.getByRole("combobox").first().click();
+          const options = page.getByRole("option", { name: /^49\d+\*+\d+$/ });
+          await options.first().waitFor({ timeout: 10_000 });
+          const names = await options.allTextContents();
+          const index = names.findIndex((n) => n.trim().endsWith(smsSuffix));
+          if (index < 0) throw new Error(`Keine o2-Rufnummer in der Liste endet auf ${smsSuffix}`);
+          await options.nth(index).click();
+          await sendSms.click();
+          viaSms = true;
+        } else {
+          // „SMS Empfang nicht möglich … Weiter“ führt zum Code per E-Mail
+          await page.getByText("Weiter", { exact: true }).last().click();
+          await sendMail.waitFor({ timeout: 20_000 }).catch(() => {});
+        }
       }
-      await sendMail.click();
-      const code = (
-        await mail.code({
-          from: "noreply@o2.de",
-          pattern: /\b\d{6}\b/,
-          label: "Sicherheitscode aus der E-Mail von o2",
-        })
-      ).replace(/\D/g, "");
+      if (viaSms) {
+        code = (await ask.code("SMS-Code von o2 (an deine o2-Rufnummer)")).replace(/\D/g, "");
+      } else {
+        if (!(await sendMail.isVisible())) {
+          throw new Error("o2 hat die Anmeldung nicht angenommen: bitte im Login-Fenster anmelden");
+        }
+        await sendMail.click();
+        code = (
+          await mail.code({
+            // Absender wechselt (noreply@, no-reply@); es zählen ohnehin nur Mails ab dem Absenden
+            from: "o2.de",
+            pattern: /\b\d{6}\b/,
+            label: "Sicherheitscode aus der E-Mail von o2",
+          })
+        ).replace(/\D/g, "");
+      }
       // Ein Feld je Ziffer; mit der letzten Ziffer schickt o2 den Code selbst ab
       const digits = page.locator('input[inputmode="numeric"]');
       await digits
