@@ -1,8 +1,8 @@
 /**
  * Login-Fenster erkennt die Anmeldeseiten von eBay und Amazon (#195): Dort darf es nicht prüfen, sonst bricht die
  * Prüfung die Anmeldung ab. eBay trägt „signin“ nur im Servernamen (signin.ebay.de/ws/eBayISAPI.dll), Amazons
- * Passwortseite liegt unter /ax/claim. Ein lokaler Server und headless Chromium über CDP, ohne Portal; Chromium löst
- * *.localhost selbst auf 127.0.0.1 auf.
+ * Passwortseite liegt unter /ax/claim, Airbnbs zweite Bestätigung für Einkünfte unter /airlock/…. Ein lokaler Server
+ * und headless Chromium über CDP, ohne Portal; Chromium löst *.localhost selbst auf 127.0.0.1 auf.
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -69,6 +69,7 @@ describe("Login-Fenster: Anmeldeseiten", () => {
     ["„signin“ nur im Servernamen (eBay)", "signin.localhost", "/ws/eBayISAPI.dll"],
     ["„login“ nur im Servernamen (AliExpress)", "login.localhost", "/"],
     ["Passwortseite unter /ax/claim (Amazon)", "127.0.0.1", "/ax/claim"],
+    ["Zweite Bestätigung unter /airlock (Airbnb)", "127.0.0.1", "/airlock/1234567890"],
   ])("%s: hier wird nicht geprüft", async (_name, host, path) => {
     expect(await checksOn(`http://${host}:${port}${path}`)).toEqual({
       checks: 0,

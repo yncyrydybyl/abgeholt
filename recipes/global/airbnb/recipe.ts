@@ -14,6 +14,14 @@
  * Die CSV enthält auch Buchungscode, Inserat und Anschriften; davon verlässt nichts diese Datei.
  *
  * Nur lesen: Das Rezept öffnet den Dialog, wählt darin Referenzdatum, Dateiart und Monat und lädt herunter.
+ *
+ * Dazu die Aufstellung der Einkünfte des Vorjahrs (Einkünfte › Berichte › benutzerdefinierte Aufstellung,
+ * `/earnings/custom-report`): ein PDF mit Brutto, Anpassungen, Servicegebühren, Durchlaufsteuer und Auszahlung je
+ * Inserat und Monat. Die Servicegebühr-Rechnungen reichen nur zwölf Monate zurück; wer die Steuererklärung Monate
+ * nach dem Jahr macht, findet sie für den Anfang des Jahres nicht mehr, die Aufstellung schon (am echten Konto
+ * gesehen, 12/2026). Für Einkünfte will Airbnb oft eine zweite Bestätigung per SMS oder Anruf (`/airlock/…`),
+ * auch mit gültiger Sitzung: Das Rezept löst sie nicht aus, der Abruf endet mit „Anmeldung nötig“, und das
+ * Login-Fenster führt über die Einkünfte, damit die Bestätigung dort erscheint.
  */
 import type { Locator, Page } from "playwright";
 import type { BrowserContextForRecipe, InvoiceRef } from "../../../src/recipe/contract.ts";
@@ -40,9 +48,31 @@ const ISSUED_LATE_DAYS = 31;
 const PRINT_STYLE =
   "@media print { [data-testid='main-cookies-banner-container'] { display: none !important; } }";
 
+/** Formular der benutzerdefinierten Aufstellung; ohne Nutzerkennung im Pfad, Airbnb nimmt das angemeldete Konto */
+const EARNINGS_FORM = "/earnings/custom-report";
+/** Zweite Bestätigung (SMS oder Anruf), die Airbnb vor Einkünften und Auszahlungen verlangt */
+const STEP_UP = /^\/airlock\//;
+const LAST_YEAR = "input[type='radio'][value='LAST_YEAR']";
+const STATEMENT_BUTTON = "[data-testid='get-earnings-report-pdf']";
+/** Im Dialog danach: herunterladen statt per E-Mail senden */
+const AS_DOWNLOAD = "[role='dialog'] input[type='radio'][data-testid='download-pdf-radio']";
+const STATEMENT_DOWNLOAD = "[role='dialog'] [data-testid='get-earnings-report-pdf-button']";
+/** Dokumentart der Aufstellung, neben den Rechnungen */
+const STATEMENT_KIND = "earnings-statement";
+/** Meldung, wenn Airbnb für die Einkünfte die zweite Bestätigung will */
+const STEP_UP_REQUIRED =
+  "Airbnb wants a second confirmation (SMS or call) for earnings: please log in again";
+
 interface AirbnbInvoiceData {
   url: string;
   number: string;
+}
+
+interface AirbnbStatementData {
+  /** Jahr der Aufstellung */
+  year: number;
+  /** Airbnb-Adresse der Sitzung; nur dort gelten ihre Cookies */
+  origin: string;
 }
 
 function isAirbnbHost(host: string): boolean {
@@ -362,23 +392,118 @@ async function openInvoice(page: Page, url: string, number: string): Promise<voi
   await page.getByText(number).filter({ visible: true }).first().waitFor({ timeout: PAGE_MS });
 }
 
+/**
+ * Die Aufstellung des Vorjahrs, wenn `since` in das Vorjahr oder davor fällt. Airbnb bietet „Letztes Jahr“ als
+ * festen Zeitraum an; datiert wird sie auf den letzten Tag des Jahres, das sie abdeckt. Ihre Kennung ist das Jahr:
+ * Abgeholt lädt sie einmal.
+ */
+export function earningsStatementRef(
+  since: string,
+  today: string,
+  origin: string,
+): InvoiceRef | undefined {
+  const year = Number(today.slice(0, 4)) - 1;
+  if (since > `${year}-12-31`) return undefined;
+  return {
+    id: `earnings-statement-${year}`,
+    date: `${year}-12-31`,
+    documentKind: STATEMENT_KIND,
+    title: `Airbnb earnings statement ${year}`,
+    data: { year, origin } satisfies AirbnbStatementData,
+  };
+}
+
+/**
+ * Öffnet das Formular der Aufstellung und wartet, bis „Letztes Jahr“ wählbar ist. Die zweite Bestätigung und die
+ * Anmeldung enden in „Anmeldung nötig“; eine fremde Adresse oder ein Formular, das nicht lädt, sind Fehler.
+ */
+export async function openStatementForm(page: Page, origin: string, pageMs = PAGE_MS) {
+  await open(page, `${origin}${EARNINGS_FORM}`);
+  const deadline = Date.now() + pageMs;
+  for (;;) {
+    const url = new URL(page.url());
+    // Vor SIGNED_OUT: Auch die Bestätigung liegt unter /airlock, die Meldung soll aber sagen, was Airbnb will
+    if (STEP_UP.test(url.pathname)) throw new LoginRequiredError(STEP_UP_REQUIRED);
+    if (SIGNED_OUT.test(url.pathname)) throw new LoginRequiredError(SESSION_EXPIRED);
+    if (isAirbnbHost(url.host) && (await page.locator(LAST_YEAR).count()) > 0) return;
+    if (Date.now() >= deadline) throw new Error("The earnings statement form did not load");
+    await page.waitForTimeout(250);
+  }
+}
+
+/**
+ * Lädt die Aufstellung des Jahres `year`. „Letztes Jahr“ meint bei Airbnb das Vorjahr von heute: Nennt die Auswahl
+ * ein anderes Jahr (der Abruf lief über Silvester), ist das ein Fehler statt einer Aufstellung des falschen Jahres.
+ * Inserate und Zusatzangaben bleiben, wie Airbnb sie vorwählt (alle Inserate).
+ */
+async function downloadStatement(ctx: BrowserContextForRecipe, data: AirbnbStatementData) {
+  const { page, step } = ctx;
+  await step("Open earnings statement form", () => openStatementForm(page, data.origin));
+  await step("Choose last year", async () => {
+    const option = page.locator(LAST_YEAR);
+    const label =
+      (await page.locator(`label:has(${LAST_YEAR}), label[for='LAST_YEAR']`).textContent()) ?? "";
+    if (!new RegExp(`\\b${data.year}\\b`).test(label)) {
+      throw new Error(`The earnings statement form does not offer ${data.year} as last year`);
+    }
+    await option.check({ force: true });
+  });
+  return step("Download earnings statement", async () => {
+    await page.locator(STATEMENT_BUTTON).click();
+    await page.locator(AS_DOWNLOAD).check({ force: true });
+    // Nur herunterladen: Bleibt ein anderer Weg (per E-Mail senden) gewählt, nicht weiterklicken
+    if ((await page.locator(`[role='dialog'] input[type='radio']:checked`).count()) !== 1) {
+      throw new Error("The earnings statement dialog would send by email");
+    }
+    const file = await ctx.download(() => page.locator(STATEMENT_DOWNLOAD).click(), {
+      timeoutMs: EXPORT_MS,
+    });
+    return { bytes: file.bytes, filename: `airbnb-earnings-${data.year}.pdf` };
+  });
+}
+
+/** Rechnungen der Servicegebühr und die Aufstellung des Vorjahrs, auf der Airbnb-Adresse der Sitzung */
+export async function listDocuments(
+  ctx: BrowserContextForRecipe,
+  since: string,
+  today = new Intl.DateTimeFormat("en-CA").format(new Date()),
+  pageMs = PAGE_MS,
+): Promise<InvoiceRef[]> {
+  const invoices = await loadInvoices(ctx, since, pageMs);
+  const url = new URL(ctx.page.url());
+  const statement = earningsStatementRef(since, today, isAirbnbHost(url.host) ? url.origin : START);
+  return statement ? [...invoices, statement] : invoices;
+}
+
 export default defineBrowserRecipe({
   id: "airbnb",
   name: "Airbnb",
-  version: "1.0.5",
-  loginUrl: `${START}/login?redirect_url=${encodeURIComponent(DOCUMENTS)}`,
-  // Außerdem die Länderdomains (airbnb.de, de.airbnb.ch …); bei Amazon liegt die CSV
-  hosts: ["www.airbnb.com", "airbnb-ender-chest-public.s3.amazonaws.com"],
+  version: "1.1.0",
+  documentKinds: [
+    { id: STATEMENT_KIND, label: { de: "Aufstellung der Einkünfte", en: "Earnings statement" } },
+  ],
+  // Über die Einkünfte: Will Airbnb dafür die zweite Bestätigung, erscheint sie im Login-Fenster
+  loginUrl: `${START}/login?redirect_url=${encodeURIComponent(EARNINGS_FORM)}`,
+  // Außerdem die Länderdomains (airbnb.de, de.airbnb.ch …); bei Amazon liegen CSV und Aufstellung
+  hosts: [
+    "www.airbnb.com",
+    "airbnb-ender-chest-public.s3.amazonaws.com",
+    "airbnb-payments.s3.amazonaws.com",
+  ],
 
   async isLoggedIn({ page }) {
     return isSignedIn(page);
   },
 
   async listInvoices(ctx, { since }) {
-    return loadInvoices(ctx, since);
+    return listDocuments(ctx, since);
   },
 
-  async download({ page, step, signal }, invoice) {
+  async download(ctx, invoice) {
+    if (invoice.documentKind === STATEMENT_KIND) {
+      return downloadStatement(ctx, invoice.data as AirbnbStatementData);
+    }
+    const { page, step, signal } = ctx;
     const { url, number } = invoice.data as AirbnbInvoiceData;
     await step("Open invoice", () => twice(signal, () => openInvoice(page, url, number)));
     return step("Print invoice as PDF", async () => {

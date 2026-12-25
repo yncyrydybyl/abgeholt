@@ -29,7 +29,7 @@ For accounts from any country: these recipes don't depend on the language of the
 
 | Portal | Type | What is fetched | Sign-in |
 |---|---|---|---|
-| [Airbnb](https://github.com/Speicherstadt/abgeholt/tree/main/recipes/global/airbnb) | Browser | For hosts: invoices and credit notes for Airbnb's service fee (none for the stay itself), printed as PDF, up to 12 months back | Login window |
+| [Airbnb](https://github.com/Speicherstadt/abgeholt/tree/main/recipes/global/airbnb) | Browser | For hosts: invoices and credit notes for Airbnb's service fee (none for the stay itself), printed as PDF, up to 12 months back, and the earnings statement of the previous year | Login window; SMS or call for earnings |
 | [Bitwarden](https://github.com/Speicherstadt/abgeholt/tree/main/recipes/global/bitwarden) | API | Invoices of the subscription | Personal API key (client_id, client_secret), no master password |
 | [Booking.com](https://github.com/Speicherstadt/abgeholt/tree/main/recipes/global/booking) | Browser | The commission invoices from the extranet (Finance), not yet the payout statements and payouts | Login window; needs the Finance permission |
 | [Claude](https://github.com/Speicherstadt/abgeholt/tree/main/recipes/global/claude) | Browser | Invoices of the Claude subscription (Pro, Max), PDF from Stripe | Login window |

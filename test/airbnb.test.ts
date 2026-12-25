@@ -6,6 +6,7 @@ import { type Browser, type BrowserContext, chromium } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import recipe, {
   isSignedIn,
+  listDocuments,
   loadInvoices,
   openTaxDocuments,
   parseCsv,
@@ -332,6 +333,25 @@ describe("Rezept airbnb: Liste", () => {
     await expect(loadInvoices(ctx, "2020-01-01", 900)).rejects.toThrow("unambiguous");
     expect(await page.locator("[role=dialog]").count()).toBe(0);
     expect(await page.evaluate(() => "deleted" in window)).toBe(false);
+  });
+});
+
+describe("Rezept airbnb: Liste mit Aufstellung", () => {
+  it("hängt die Aufstellung des Vorjahrs an die Rechnungen, auf der Länderadresse der Sitzung", async () => {
+    const { ctx } = await portal({ months: TWO_MONTHS, domain: "de" });
+    const documents = await listDocuments(ctx, "2020-01-01", "2026-12-25", 3000);
+    expect(documents).toHaveLength(5);
+    expect(documents.at(-1)).toMatchObject({
+      id: "earnings-statement-2025",
+      documentKind: "earnings-statement",
+      data: { year: 2025, origin: "https://www.airbnb.de" },
+    });
+  });
+
+  it("nennt keine Aufstellung, wenn der Zeitraum erst im laufenden Jahr beginnt", async () => {
+    const { ctx } = await portal({ months: TWO_MONTHS });
+    const documents = await listDocuments(ctx, "2026-01-01", "2026-12-25", 3000);
+    expect(documents.some((d) => d.documentKind === "earnings-statement")).toBe(false);
   });
 });
 
